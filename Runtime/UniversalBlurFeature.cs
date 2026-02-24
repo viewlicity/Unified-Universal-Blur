@@ -82,6 +82,13 @@ namespace Unified.UniversalBlur.Runtime
                 return;
             }
             
+            if (renderingData.cameraData.cameraType != CameraType.Game)
+                return;
+            
+            Camera cam = renderingData.cameraData.camera;
+            if (cam != Camera.main)
+                return;
+            
             var passData = GetBlurConfig(renderingData);
             
             _blurPass.Setup(passData);
