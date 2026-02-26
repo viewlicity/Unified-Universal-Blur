@@ -4,6 +4,9 @@ Shader "Unify/UI/Tinted Blur"
     {
         [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
 
+        // Used for correctly mapping the blur texture, to cropped & offseted space
+        _BlurUvScaleOffset ("Blur UV Scale Offset", Vector) = (1,1,0,0)
+
         _StencilComp ("Stencil Comparison", Float) = 8
         _Stencil ("Stencil ID", Float) = 0
         _StencilOp ("Stencil Operation", Float) = 0
@@ -45,7 +48,7 @@ Shader "Unify/UI/Tinted Blur"
         Pass
         {
             Name "Default"
-        CGPROGRAM
+            CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 2.0
@@ -79,6 +82,7 @@ Shader "Unify/UI/Tinted Blur"
             fixed4 _TextureSampleAdd;
             float4 _ClipRect;
             float4 _MainTex_ST;
+            float4 _BlurUvScaleOffset;
 
             v2f vert(appdata_t v)
             {
@@ -98,8 +102,13 @@ Shader "Unify/UI/Tinted Blur"
             fixed4 frag(v2f IN) : SV_Target
             {
                 half4 mainTexColor = tex2D(_MainTex, IN.texcoord) + _TextureSampleAdd;
-                
-                half4 color = (tex2D(_GlobalUniversalBlurTexture, IN.screenPos / IN.screenPos.w) + _TextureSampleAdd) * IN.color;
+
+                // Normalized UV
+                float2 uv = IN.screenPos.xy / IN.screenPos.w;
+
+                // Map to blur texture UV (for crop/scale differences)
+                uv = uv * _BlurUvScaleOffset.xy + _BlurUvScaleOffset.zw;
+                half4 color = (tex2D(_GlobalUniversalBlurTexture, uv) + _TextureSampleAdd) * IN.color;
 
                 #ifdef UNITY_UI_CLIP_RECT
                 mainTexColor.a *= UnityGet2DClipping(IN.worldPosition.xy, _ClipRect);
@@ -110,9 +119,6 @@ Shader "Unify/UI/Tinted Blur"
                 #endif
                 
                 color *= mainTexColor;
-
-
-
                 return color;
             }
         ENDCG

@@ -86,6 +86,7 @@ namespace Unified.UniversalBlur.Runtime
                 }, new WrappedCommandBuffer(cmd));
 
                 cmd.SetGlobalTexture(Constants.GlobalFullScreenBlurTextureId, _destinationRT);
+                GlobalBlurOutput.CurrentBlurTexture = _destinationRT.rt;
             }
 
             context.ExecuteCommandBuffer(cmd);
@@ -106,12 +107,15 @@ namespace Unified.UniversalBlur.Runtime
 
             var cameraColorSource = resourceData.activeColorTexture;
             
-            var descriptor = new TextureDesc(GetDescriptor());
+            RenderTextureDescriptor renderTextureDescriptor = GetDescriptor();
+            EnsureRTHandles(renderTextureDescriptor);
 
-            descriptor.name = k_BlurTextureSourceName;
-            TextureHandle source = renderGraph.CreateTexture(descriptor);
-            descriptor.name = k_BlurTextureDestinationName;
-            TextureHandle destination = renderGraph.CreateTexture(descriptor);
+            // Import persistent RTHandles into render-graph
+            TextureHandle source = renderGraph.ImportTexture(_sourceRT);
+            TextureHandle destination = renderGraph.ImportTexture(_destinationRT);
+
+            // Set global blur output
+            GlobalBlurOutput.CurrentBlurTexture = _destinationRT.rt;
             
             using (var builder = renderGraph.AddUnsafePass<RenderGraphPassData>(k_PassName, out var passData, _profilingSampler))
             {
@@ -137,5 +141,15 @@ namespace Unified.UniversalBlur.Runtime
             }
         }
 #endif
+        private void EnsureRTHandles(RenderTextureDescriptor descriptor)
+        {
+#if UNITY_6000_0_OR_NEWER
+            RenderingUtils.ReAllocateHandleIfNeeded(ref _sourceRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureSourceName);
+            RenderingUtils.ReAllocateHandleIfNeeded(ref _destinationRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureDestinationName);
+#else
+            RenderingUtils.ReAllocateIfNeeded(ref _sourceRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureSourceName);
+            RenderingUtils.ReAllocateIfNeeded(ref _destinationRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureDestinationName);
+#endif
+        }
     }
 }
