@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
@@ -50,6 +51,65 @@ namespace Unified.UniversalBlur.Runtime
             set => _intensity = Mathf.Clamp(value, 0f, 1f);
         }
 
+        public int Iterations
+        {
+            get => iterations;
+            set => iterations = Mathf.Clamp(value, 1, 12);
+        }
+
+        public float Downsample
+        {
+            get => downsample;
+            set => downsample = Mathf.Clamp(value, 1f, 10f);
+        }
+
+        public bool EnableMipMaps
+        {
+            get => enableMipMaps;
+            set => enableMipMaps = value;
+        }
+
+        public float Scale
+        {
+            get => scale;
+            set => scale = value;
+        }
+
+        public float Offset
+        {
+            get => offset;
+            set => offset = value;
+        }
+
+        public BlurType BlurType
+        {
+            get => blurType;
+            set => blurType = value;
+        }
+
+        public ScaleBlurWith ScaleBlurWith
+        {
+            get => scaleBlurWith;
+            set => scaleBlurWith = value;
+        }
+
+        public float ScaleReferenceSize
+        {
+            get => scaleReferenceSize;
+            set => scaleReferenceSize = value;
+        }
+
+        public RenderPassEvent InjectionPoint
+        {
+            get => injectionPoint;
+            set
+            {
+                injectionPoint = value;
+                if (_blurPass != null)
+                    _blurPass.renderPassEvent = value;
+            }
+        }
+
         /// <inheritdoc/>
         public override void Create()
         {
@@ -84,11 +144,11 @@ namespace Unified.UniversalBlur.Runtime
             
             if (renderingData.cameraData.cameraType != CameraType.Game)
                 return;
-            
+
             Camera cam = renderingData.cameraData.camera;
             if (cam != Camera.main)
                 return;
-            
+
             var passData = GetBlurConfig(renderingData);
             
             _blurPass.Setup(passData);
@@ -116,36 +176,34 @@ namespace Unified.UniversalBlur.Runtime
         
         private BlurConfig GetBlurConfig(in RenderingData renderingData)
         {
-            var (width, height) = GetTargetResolution(renderingData);
-            
+            RenderTextureDescriptor descriptor = renderingData.cameraData.cameraTargetDescriptor;
+
+            var width = Mathf.RoundToInt(descriptor.width / downsample);
+            var height = Mathf.RoundToInt(descriptor.height / downsample);
+
+            // Match the camera target format when HDR is on, otherwise keep the efficient SDR packed format.
+            var graphicsFormat = renderingData.cameraData.isHdrEnabled && descriptor.graphicsFormat != GraphicsFormat.None
+                ? descriptor.graphicsFormat
+                : GraphicsFormat.B10G11R11_UFloatPack32;
+
             return new BlurConfig
             {
                 Scale = CalculateScale(),
-                
+
                 Width = width,
                 Height = height,
-                
+
+                GraphicsFormat = graphicsFormat,
+
                 Material = _material,
                 Intensity = _intensity,
                 Downsample = downsample,
                 Offset = offset,
                 BlurType = blurType,
                 Iterations = iterations,
-                
+
                 EnableMipMaps = enableMipMaps
             };
-        }
-
-        private (int width, int height) GetTargetResolution(in RenderingData renderingData)
-        {
-            RenderTextureDescriptor descriptor = renderingData.cameraData.cameraTargetDescriptor;
-            
-            var width =
-                Mathf.RoundToInt(descriptor.width / downsample);
-            var height =
-                Mathf.RoundToInt(descriptor.height / downsample);
-
-            return (width, height);
         }
         
         private float CalculateScale() => scaleBlurWith switch

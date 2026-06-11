@@ -29,6 +29,10 @@ namespace Unified.UniversalBlur.Runtime
         {
             _profilingSampler = new(k_PassName);
             _propertyBlock = new();
+
+#if UNITY_6000_0_OR_NEWER
+            requiresIntermediateTexture = true;
+#endif
         }
 
         public void Setup(BlurConfig blurConfig)
@@ -51,12 +55,13 @@ namespace Unified.UniversalBlur.Runtime
         }
 
         private RenderTextureDescriptor GetDescriptor() =>
-            new(_blurConfig.Width, _blurConfig.Height, GraphicsFormat.B10G11R11_UFloatPack32, 0)
+            new(_blurConfig.Width, _blurConfig.Height, _blurConfig.GraphicsFormat, 0)
             {
                 useMipMap = _blurConfig.EnableMipMaps,
                 autoGenerateMips = _blurConfig.EnableMipMaps
             };
 
+#if !UNITY_6000_4_OR_NEWER
         public override void Execute(ScriptableRenderContext context, ref RenderingData renderingData)
         {
             var cmd = CommandBufferPool.Get();
@@ -74,6 +79,13 @@ namespace Unified.UniversalBlur.Runtime
 
             var colorTarget = renderingData.cameraData.renderer.cameraColorTargetHandle;
 
+            if (colorTarget == null || colorTarget.rt == null)
+            {
+                CommandBufferPool.Release(cmd);
+                DrawDefaultTexture();
+                return;
+            }
+
             using (new ProfilingScope(cmd, _profilingSampler))
             {
                 BlurPasses.KawaseExecutePass(new LegacyPassData()
@@ -86,36 +98,33 @@ namespace Unified.UniversalBlur.Runtime
                 }, new WrappedCommandBuffer(cmd));
 
                 cmd.SetGlobalTexture(Constants.GlobalFullScreenBlurTextureId, _destinationRT);
-                GlobalBlurOutput.CurrentBlurTexture = _destinationRT.rt;
             }
 
             context.ExecuteCommandBuffer(cmd);
             CommandBufferPool.Release(cmd);
         }
-
+#endif
+        
 #if UNITY_6000_0_OR_NEWER
         public override void RecordRenderGraph(RenderGraph renderGraph, ContextContainer frameData)
         {
             var resourceData = frameData.Get<UniversalResourceData>();
 
-            if (resourceData.isActiveTargetBackBuffer)
-            {
-                Debug.LogError(
-                    $"Skipping render pass. UniversalBlurPass requires an intermediate ColorTexture, we can't use the BackBuffer as a texture input.");
+            // afterPostProcessColor is [Obsolete] in URP 17.6 and not assigned by the renderer; cameraColor is the supported backbuffer fallback.
+            var cameraColorSource = resourceData.isActiveTargetBackBuffer
+                ? resourceData.cameraColor
+                : resourceData.activeColorTexture;
+
+            // Depth-only cameras (e.g. offscreen shadow passes) can hand us a null handle here.
+            if (!cameraColorSource.IsValid())
                 return;
-            }
 
-            var cameraColorSource = resourceData.activeColorTexture;
-            
-            RenderTextureDescriptor renderTextureDescriptor = GetDescriptor();
-            EnsureRTHandles(renderTextureDescriptor);
+            var descriptor = new TextureDesc(GetDescriptor());
 
-            // Import persistent RTHandles into render-graph
-            TextureHandle source = renderGraph.ImportTexture(_sourceRT);
-            TextureHandle destination = renderGraph.ImportTexture(_destinationRT);
-
-            // Set global blur output
-            GlobalBlurOutput.CurrentBlurTexture = _destinationRT.rt;
+            descriptor.name = k_BlurTextureSourceName;
+            TextureHandle source = renderGraph.CreateTexture(descriptor);
+            descriptor.name = k_BlurTextureDestinationName;
+            TextureHandle destination = renderGraph.CreateTexture(descriptor);
             
             using (var builder = renderGraph.AddUnsafePass<RenderGraphPassData>(k_PassName, out var passData, _profilingSampler))
             {
@@ -128,7 +137,8 @@ namespace Unified.UniversalBlur.Runtime
                 passData.BlurConfig = _blurConfig;
                 
                 builder.AllowPassCulling(false);
-                
+
+                builder.UseTexture(cameraColorSource, AccessFlags.Read);
                 builder.UseTexture(source, AccessFlags.ReadWrite);
                 builder.UseTexture(destination, AccessFlags.ReadWrite);
                 
@@ -141,15 +151,5 @@ namespace Unified.UniversalBlur.Runtime
             }
         }
 #endif
-        private void EnsureRTHandles(RenderTextureDescriptor descriptor)
-        {
-#if UNITY_6000_0_OR_NEWER
-            RenderingUtils.ReAllocateHandleIfNeeded(ref _sourceRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureSourceName);
-            RenderingUtils.ReAllocateHandleIfNeeded(ref _destinationRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureDestinationName);
-#else
-            RenderingUtils.ReAllocateIfNeeded(ref _sourceRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureSourceName);
-            RenderingUtils.ReAllocateIfNeeded(ref _destinationRT, descriptor, FilterMode.Bilinear, TextureWrapMode.Clamp, name: k_BlurTextureDestinationName);
-#endif
-        }
     }
 }
