@@ -34,6 +34,8 @@ namespace Unified.UniversalBlur.Runtime
         [SerializeField] private RenderPassEvent injectionPoint = RenderPassEvent.AfterRenderingPostProcessing;
         
         private float _intensity = 1.0f;
+
+        public static bool IsEnabled { get; set; } = true;
         
         [SerializeField]
         [HideInInspector]
@@ -148,6 +150,13 @@ namespace Unified.UniversalBlur.Runtime
             Camera cam = renderingData.cameraData.camera;
             if (cam != Camera.main)
                 return;
+
+            if (!IsEnabled)
+            {
+                _blurPass.DrawDefaultTexture();
+
+                return;
+            }
 
             var passData = GetBlurConfig(renderingData);
             
